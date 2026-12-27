@@ -74,6 +74,7 @@ import type { DashModel, DeckModel, Kit, UsageInfo } from './ui/types'
 import { chatEndOf, followStep, isAtEndAfter, listStep, type ChatFollow } from './ui/v2/chat'
 import { openRowsFor, paneRowsFor } from './ui/v2/fit'
 import { newRenderMemo } from './renderMemo'
+import { newStableButtons } from './stableButtons'
 import * as T from './timeline'
 import { bandOf, deckView, type DeckActions } from './views'
 import * as W from './web'
@@ -310,6 +311,9 @@ export function redraw($: EngineInterface) {
  * press handle, so that click still lands. `redraw` clears it.
  */
 const drawn = newRenderMemo()
+
+/** The pane's and the band's Buttons, each kept while it looks the same (hooks/stableButtons.ts), so a click made as they are drawn anew still lands. */
+const buttons = newStableButtons()
 
 /** What the git half of the screen shows: not when git was read, only whether it has been and what it found. */
 function gitKeyOf(state: G.GitState): string {
@@ -1788,13 +1792,14 @@ function actionsFor($: EngineInterface): DeckActions {
   }
 }
 
-function kitOf(ui: ReturnType<EngineInterface['ui']['resolve']>, surface: Kit['surface'], columns: number, rows?: number): Kit {
+/** What a drawing of `site` (the pane or the band on a surface) is built with: made once for each drawing. */
+function kitOf(site: string, ui: ReturnType<EngineInterface['ui']['resolve']>, surface: Kit['surface'], columns: number, rows?: number): Kit {
   return {
     surface,
     ...(rows !== undefined ? { rows } : {}),
     Box: ui.Box,
     Text: ui.Text,
-    Button: ui.Button,
+    Button: buttons.of(site, ui.Button),
     Code: ui.Code,
     Markdown: ui.Markdown,
     columns,
@@ -3336,7 +3341,7 @@ export const register: Register = on => {
     // the terminal: the drawing no taller than the pane's room and the terminal allow (`paneRowsFor`), Chat's newest messages and the Dashboard's sections cut to fit
     const rows = e.surface === 'terminal' ? paneRowsFor(e.props.scroll.bodyRows, e.viewport?.rows) : undefined
     return drawn.of(`pane:${e.surface}`, [e.props.bodyColumns, rows ?? 0, shownKey, view], () => {
-      const kit = kitOf($.ui.resolve(e), e.surface, Math.max(24, e.props.bodyColumns - 1), rows)
+      const kit = kitOf(`pane:${e.surface}`, $.ui.resolve(e), e.surface, Math.max(24, e.props.bodyColumns - 1), rows)
       return deckView(kit, modelOf(now), actionsFor($), dashOf(now, e.surface, $))
     })
   })
@@ -3380,7 +3385,7 @@ export const register: Register = on => {
     const key = screenKey(now)
     if (!isPaneOpen) shownKey = key
     return drawn.of(`band:${e.surface}`, [e.props.bodyColumns, key, view, theirs, heldQueue().version], () => {
-      const kit = kitOf($.ui.resolve(e), e.surface, Math.max(24, e.props.bodyColumns))
+      const kit = kitOf(`band:${e.surface}`, $.ui.resolve(e), e.surface, Math.max(24, e.props.bodyColumns))
       return bandOf(kit, { ...modelOf(now), band }, actionsFor($), theirs) ?? theirs
     })
   })
