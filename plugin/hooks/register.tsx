@@ -71,7 +71,7 @@ import * as R from './repos'
 import * as SR from './registry'
 import * as SE from './sessions'
 import type { DashModel, DeckModel, Kit, UsageInfo } from './ui/types'
-import { chatEndOf, followStep, isAtEndAfter, listStep, type ChatFollow } from './ui/v2/chat'
+import { chatEndOf, followStep, listStep, personStep, type ChatFollow } from './ui/v2/chat'
 import { openRowsFor, paneRowsFor } from './ui/v2/fit'
 import { newRenderMemo } from './renderMemo'
 import { newStableButtons } from './stableButtons'
@@ -1512,7 +1512,9 @@ function scrollTo($: EngineInterface, key: string, block: 'start' | 'nearest' = 
       void $.ui
         .scroll({ to: { key }, in: PANE, block })
         .then(result => {
-          if (result.deny !== undefined && tries > 1) scrollTo($, key, block, tries - 1)
+          // the move may have taken the window off its end: nothing holds it there now
+          if (result.deny === undefined) chatFollow.isHeld = false
+          else if (tries > 1) scrollTo($, key, block, tries - 1)
         })
         .catch(() => undefined)
     } catch {
@@ -1529,7 +1531,7 @@ function scrollTo($: EngineInterface, key: string, block: 'start' | 'nearest' = 
  * it, a new filter) or you send from it, and while your own scrolling
  * (`ui.scroll`) leaves you there; not once you scroll up, by a row or more.
  */
-export const chatFollow: ChatFollow = { isShown: false, end: '', isAtEnd: false }
+export const chatFollow: ChatFollow = { isShown: false, end: '', isAtEnd: false, isHeld: false }
 
 /**
  * Takes the pane to its end, where the engine keeps it while the drawing
@@ -1543,7 +1545,13 @@ function scrollToEnd($: EngineInterface) {
     if (!chatFollow.isShown || !chatFollow.isAtEnd || SR.isListOpen()) return
     noteMove('end')
     try {
-      void $.ui.scroll({ in: PANE, to: 'end' }).catch(() => undefined)
+      void $.ui
+        .scroll({ in: PANE, to: 'end' })
+        .then(result => {
+          // held there from now on, unless you scrolled up as it landed
+          if (result.deny === undefined) chatFollow.isHeld = chatFollow.isShown && chatFollow.isAtEnd
+        })
+        .catch(() => undefined)
     } catch {
       // no scroll on this engine: the pane stays where it is
     }
@@ -1569,7 +1577,8 @@ function scrollToStart($: EngineInterface) {
 
 /**
  * At each drawing of the pane: Chat coming into view takes the pane to its
- * end, and something new at Chat's end does too while you were there; Chat
+ * end, and something new at Chat's end does too while you were there and
+ * the engine does not hold the pane there already; Chat
  * leaving view while the pane kept to its end takes it to the top of what
  * shows instead. While the list of sessions is dropped over the tabs, no
  * drawing moves the pane. Anything else leaves the pane to you.
@@ -3368,7 +3377,7 @@ export const register: Register = on => {
 
   // your own scrolling of the pane: whether it leaves you at the end, where Chat keeps to its newest message; read from the move as you made it, before the engine answers, so nothing the deck does meanwhile takes you back down
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    if (e.origin.kind === 'person') chatFollow.isAtEnd = isAtEndAfter(e)
+    if (e.origin.kind === 'person') personStep(chatFollow, e)
     return next(e)
   })
 

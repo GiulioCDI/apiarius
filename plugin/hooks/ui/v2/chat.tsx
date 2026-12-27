@@ -345,15 +345,24 @@ export function chatEndOf(state: WebStateV2, filter: string): string {
   return `${entries.length}|${last.key}|${ack ? `${ack.status}:${ack.text}` : ''}`
 }
 
-/** How Chat keeps to its newest message, as the hooks module holds it: whether Chat showed at the last drawing, what it ended with then, whether you are at the pane's end. */
-export type ChatFollow = { isShown: boolean; end: string; isAtEnd: boolean }
+/**
+ * How Chat keeps to its newest message, as the hooks module holds it:
+ * whether Chat showed at the last drawing, what it ended with then, whether
+ * you are at the pane's end, and whether the engine holds the window there by
+ * itself (`isHeld`: the deck took it to its end and no move took it off).
+ */
+export type ChatFollow = { isShown: boolean; end: string; isAtEnd: boolean; isHeld: boolean }
 
 /**
  * One drawing's step of Chat keeping to its newest message, `follow`
  * updated in place: `end` is what Chat ends with now (`chatEndOf`), null
  * while Chat is not on show (which forgets it all). Where the pane is to
  * go: `end` when Chat came into view (you are at its end then), or
- * something new is at its end while you were there; `start` when Chat
+ * something new is at its end while you were there and nothing holds the
+ * window there yet. A window held at its end follows it with no move of the
+ * deck's, and one would fight you: a scroll up under way is heard of only
+ * once it is a row or so long, so each new message would take you back down.
+ * `start` when Chat
  * left view while the pane kept to its end, so the screen in its place
  * shows from its top and keeps to no end of its own (the engine keeps a
  * window taken to its end there through the draws to come, until a move
@@ -365,17 +374,20 @@ export type ChatFollow = { isShown: boolean; end: string; isAtEnd: boolean }
 export function followStep(follow: ChatFollow, end: string | null, isListOpen = false): 'end' | 'start' | null {
   if (isListOpen) return null
   if (end === null) {
-    const wasFollowing = follow.isShown && follow.isAtEnd
+    // held though Chat is marked as not shown: /apiarius left it for another tab
+    const wasFollowing = follow.isHeld || (follow.isShown && follow.isAtEnd)
     follow.isShown = false
     follow.isAtEnd = false
+    follow.isHeld = false
     follow.end = ''
     return wasFollowing ? 'start' : null
   }
   const isNew = !follow.isShown
-  const isGoing = isNew || (end !== follow.end && follow.isAtEnd)
+  const isGoing = isNew || (end !== follow.end && follow.isAtEnd && !follow.isHeld)
   if (isNew) {
     follow.isShown = true
     follow.isAtEnd = true
+    follow.isHeld = false
   }
   follow.end = end
   return isGoing ? 'end' : null
@@ -391,8 +403,9 @@ export function followStep(follow: ChatFollow, end: string | null, isListOpen = 
  * null to leave the pane where it is.
  */
 export function listStep(follow: ChatFollow): 'start' | null {
-  const wasFollowing = follow.isShown && follow.isAtEnd
+  const wasFollowing = follow.isShown && (follow.isHeld || follow.isAtEnd)
   follow.isAtEnd = false
+  follow.isHeld = false
   return wasFollowing ? 'start' : null
 }
 
@@ -411,6 +424,12 @@ export function isAtEndOf(scroll: { offset: number; bodyRows: number; contentRow
  */
 export function isAtEndAfter(move: { offset: number; by: number; bodyRows: number; contentRows: number }): boolean {
   return move.by >= 0 && isAtEndOf(move)
+}
+
+/** Your own move of the pane (`ui.scroll`, origin person), `follow` updated in place: whether it leaves you at the end, and nothing holds the window there once it does not. */
+export function personStep(follow: ChatFollow, move: { offset: number; by: number; bodyRows: number; contentRows: number }): void {
+  follow.isAtEnd = isAtEndAfter(move)
+  if (!follow.isAtEnd) follow.isHeld = false
 }
 
 /** Whether `next` stacks under `prev`'s name (a hand-off's line under the one before it, with no gap): the same sender (not Claude Code), on the same side, within a few minutes. */

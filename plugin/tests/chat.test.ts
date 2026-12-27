@@ -17,7 +17,7 @@ import type { On } from 'claude-code'
 import { expect, mock, test, type Engine, type FoundElement } from 'claude-code/testing'
 
 import * as M from '../hooks/model'
-import { chatEndOf, fieldRowsOf, followStep, isAtEndAfter, isAtEndOf, listStep, membersOf, routeFrom, type ChatFollow } from '../hooks/ui/v2/chat'
+import { chatEndOf, fieldRowsOf, followStep, isAtEndAfter, isAtEndOf, listStep, membersOf, personStep, routeFrom, type ChatFollow } from '../hooks/ui/v2/chat'
 import type { Kit } from '../hooks/ui/types'
 import { rowsOf } from '../hooks/ui/v2/fit'
 import * as AV from '../web/avatars.mjs'
@@ -769,7 +769,7 @@ test('Chat draws a window of the newest messages, Show earlier adds more, and ev
 })
 
 test('Chat keeps to its newest message: to the end as Chat comes into view, and again for something new there while you were at the end; not once you scrolled up; leaving it while it kept to its end takes the pane to the top of what shows, so nothing else sticks to its foot', async () => {
-  const follow: ChatFollow = { isShown: false, end: '', isAtEnd: false }
+  const follow: ChatFollow = { isShown: false, end: '', isAtEnd: false, isHeld: false }
   // Chat not on show: nothing moves
   expect(followStep(follow, null)).toBeNull()
   // Chat comes into view: to its end, and you are there
@@ -802,11 +802,11 @@ test('Chat keeps to its newest message: to the end as Chat comes into view, and 
 })
 
 test('the list of sessions dropped over Chat: as it drops Chat`s end is let go, the pane to its top once when it kept to that end; then no drawing steps, whatever Chat ends with; shut, nothing follows until you scroll back to the end', () => {
-  const follow: ChatFollow = { isShown: false, end: '', isAtEnd: false }
+  const follow: ChatFollow = { isShown: false, end: '', isAtEnd: false, isHeld: false }
   expect(followStep(follow, '3|msg:a|')).toBe('end')
   // dropped while the pane keeps to Chat's end: its top, where the list is, once
   expect(listStep(follow)).toBe('start')
-  expect(follow).toEqual({ isShown: true, end: '3|msg:a|', isAtEnd: false })
+  expect(follow).toEqual({ isShown: true, end: '3|msg:a|', isAtEnd: false, isHeld: false })
   // drawing after drawing under it, something new at Chat's end each time, or none drawn at all: no step
   for (const end of ['4|msg:b|', '5|msg:c|', null, '5|msg:c|delivered:It reads it', '6|msg:d|']) expect(followStep(follow, end, true)).toBeNull()
   // your own scrolling down to the end under it moves no drawing either
@@ -821,6 +821,34 @@ test('the list of sessions dropped over Chat: as it drops Chat`s end is let go, 
   // dropped from another tab: nothing to let go, nothing moves
   expect(followStep(follow, null)).toBeNull()
   expect(listStep(follow)).toBeNull()
+})
+
+test('once the pane is held at Chat`s end, no new message sends it there again, so nothing takes you back down as you start to scroll up; off it and back at the end, the next message holds it once more', () => {
+  const follow: ChatFollow = { isShown: false, end: '', isAtEnd: false, isHeld: false }
+  expect(followStep(follow, '3|msg:a|')).toBe('end')
+  // the move landed: the engine follows the end from here
+  follow.isHeld = true
+  for (const end of ['4|msg:b|', '5|msg:c|', '5|msg:c|delivered:It reads it']) expect(followStep(follow, end)).toBeNull()
+  // a move down at the end changes nothing; one up lets go, and messages leave you there
+  personStep(follow, { offset: 90, by: 1, bodyRows: 30, contentRows: 120 })
+  expect(follow).toEqual({ isShown: true, end: '5|msg:c|delivered:It reads it', isAtEnd: true, isHeld: true })
+  personStep(follow, { offset: 89, by: -1, bodyRows: 30, contentRows: 120 })
+  expect(follow).toEqual({ isShown: true, end: '5|msg:c|delivered:It reads it', isAtEnd: false, isHeld: false })
+  expect(followStep(follow, '6|msg:d|')).toBeNull()
+  // back at the end by your own scrolling: the next message takes the pane there, and holds it
+  personStep(follow, { offset: 91, by: 2, bodyRows: 30, contentRows: 121 })
+  expect(followStep(follow, '7|msg:e|')).toBe('end')
+  // the list of sessions over it, or another tab in its place, shows from its top
+  follow.isHeld = true
+  expect(listStep(follow)).toBe('start')
+  expect(follow.isHeld).toBe(false)
+  follow.isHeld = true
+  expect(followStep(follow, null)).toBe('start')
+  // /apiarius marks Chat as not shown, then opens another tab: that one is not left at its foot
+  follow.isHeld = true
+  expect(follow.isShown).toBe(false)
+  expect(followStep(follow, null)).toBe('start')
+  expect(followStep(follow, null)).toBeNull()
 })
 
 test('your own move of the pane: any move up leaves Chat`s end, however short; one that lands at the end, or one down to it, keeps you there; read from the move as you made it', () => {
