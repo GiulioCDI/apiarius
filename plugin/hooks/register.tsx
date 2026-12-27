@@ -71,7 +71,7 @@ import * as R from './repos'
 import * as SR from './registry'
 import * as SE from './sessions'
 import type { DashModel, DeckModel, Kit, UsageInfo } from './ui/types'
-import { chatEndOf, followStep, listStep, personStep, type ChatFollow } from './ui/v2/chat'
+import { chatEndOf, followStep, listStep, personStep, sendStep, type ChatFollow } from './ui/v2/chat'
 import { openRowsFor, paneRowsFor } from './ui/v2/fit'
 import { newRenderMemo } from './renderMemo'
 import { newStableButtons } from './stableButtons'
@@ -1776,7 +1776,7 @@ function actionsFor($: EngineInterface): DeckActions {
         $.ui.toast('Sample data: nothing is sent. Back to this chat to talk to your agents.')
         return
       }
-      chatFollow.isAtEnd = true
+      sendStep(chatFollow)
       void sendChat($, agentId, text, W.cmdIdOf({ id: ackId }))
     },
     review: text => fillReview($, text),

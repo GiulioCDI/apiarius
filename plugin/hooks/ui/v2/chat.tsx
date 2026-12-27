@@ -349,7 +349,8 @@ export function chatEndOf(state: WebStateV2, filter: string): string {
  * How Chat keeps to its newest message, as the hooks module holds it:
  * whether Chat showed at the last drawing, what it ended with then, whether
  * you are at the pane's end, and whether the engine holds the window there by
- * itself (`isHeld`: the deck took it to its end and no move took it off).
+ * itself (`isHeld`: the deck took it to its end, and you have neither moved
+ * it nor sent a message since).
  */
 export type ChatFollow = { isShown: boolean; end: string; isAtEnd: boolean; isHeld: boolean }
 
@@ -426,10 +427,27 @@ export function isAtEndAfter(move: { offset: number; by: number; bodyRows: numbe
   return move.by >= 0 && isAtEndOf(move)
 }
 
-/** Your own move of the pane (`ui.scroll`, origin person), `follow` updated in place: whether it leaves you at the end, and nothing holds the window there once it does not. */
+/**
+ * Your own move of the pane (`ui.scroll`, origin person), `follow` updated
+ * in place: whether it leaves you at the end. Either way the window is no
+ * longer taken as held there: a move up lets go of the end, and one down
+ * may come after a scroll up too short to be heard of, which let go of it
+ * too. At the end, the next new message takes the pane there and holds it.
+ */
 export function personStep(follow: ChatFollow, move: { offset: number; by: number; bodyRows: number; contentRows: number }): void {
   follow.isAtEnd = isAtEndAfter(move)
-  if (!follow.isAtEnd) follow.isHeld = false
+  follow.isHeld = false
+}
+
+/**
+ * Your message sent from the deck, `follow` updated in place: Chat keeps to
+ * its end from here, wherever you were. The window is not taken as held
+ * there, since a scroll up too short to be heard of may have let go of it,
+ * so the next drawing takes the pane down to what you sent.
+ */
+export function sendStep(follow: ChatFollow): void {
+  follow.isAtEnd = true
+  follow.isHeld = false
 }
 
 /** Whether `next` stacks under `prev`'s name (a hand-off's line under the one before it, with no gap): the same sender (not Claude Code), on the same side, within a few minutes. */
